@@ -1248,21 +1248,33 @@ mod tests {
         let color = annotations::parse_css_rgba(&text.stroke_color, text.opacity).unwrap();
         let style = tools::text_style_of(text).unwrap();
         let look = tools::text_look(style, color, text.height, 1.);
+        let size = (text.height as f32).max(1.);
+        let baseline = text.y + text.height;
         let mut glyphs = Vec::new();
-        let mut pass = |dx, dy, color| {
-            let buffer = shape_run(value, look.family, look.bold, text.height as f32);
-            rasterize_run(
-                &buffer,
-                (text.x + dx, text.y + text.height + dy),
-                color,
-                |at, size, rgba| {
-                    glyphs.push((at, size, rgba));
-                },
-            );
+        let mut pass = |dx: f64, dy: f64, (rgb, alpha): tools::Rgba| {
+            let at = (text.x + dx, baseline + dy);
+            with_text_stack(|font_system, swash_cache| {
+                let buffer = run_buffer(font_system, value, look.family, look.bold, size);
+                let origin = (at.0, at.1 - run_baseline(&buffer));
+                let color = cosmic_text::Color::rgba(
+                    rgb[0],
+                    rgb[1],
+                    rgb[2],
+                    (alpha.clamp(0., 1.) * 255.).round() as u8,
+                );
+                buffer.draw(font_system, swash_cache, color, |x, y, w, h, color| {
+                    glyphs.push((
+                        (origin.0 + f64::from(x), origin.1 + f64::from(y)),
+                        (w, h),
+                        [color.r(), color.g(), color.b(), color.a()],
+                    ));
+                });
+            });
         };
         if look.boxed.is_none() && text.style.as_ref().unwrap().shadow == Some(true) {
             let offset = tools::shadow_offset(text, 1.);
-            pass(offset * 0.35, offset, ([0; 3], 0.22 * text.opacity as f32));
+            let alpha = 0.22 * text.opacity.clamp(0., 1.) as f32;
+            pass(offset * 0.35, offset, ([0; 3], alpha));
         }
         if let Some((ring, width)) = look.outline {
             for (dx, dy) in tools::outline_offsets(width) {
